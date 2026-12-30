@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#181326">
+  <title>Sunset Drive — Web Edition</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main aria-label="Sunset Drive">
+    <canvas id="glcanvas" tabindex="0" aria-label="Game. A or left arrow steers left; D or right arrow steers right. Space starts; P pauses; M mutes."></canvas>
+    <section id="loading" role="status">
+      <h1>SUNSET <span>DRIVE</span></h1>
+      <p id="message">Loading the road…</p>
+      <button id="enter" hidden>Enter game · enable sound</button>
+      <p id="hint">Keyboard or on-screen controls · landscape recommended</p>
+    </section>
+    <nav id="controls" aria-label="Game controls" hidden>
+      <button data-command="2" aria-label="Steer left">←</button>
+      <button data-command="4" aria-label="Steer right">→</button>
+      <button id="start" data-command="1">Start</button>
+      <button id="pause" data-command="8">Pause</button>
+      <button data-command="16">Sound</button>
+      <button id="fullscreen">Full screen</button>
+    </nav>
+  </main>
+  <script src="pacing.js"></script>
+  <script src="mq_js_bundle.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

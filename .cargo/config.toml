@@ -1,0 +1,3 @@
+[target.wasm32-unknown-unknown]
+# Macroquad audio and our platform bridge are supplied by the JS loader.
+rustflags = ["-C", "link-arg=--import-undefined"]
