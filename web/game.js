@@ -154,6 +154,15 @@
     name: "sunset_drive", version: 1,
     register_plugin: imports => {
       const garageKey = "sunset-drive.garage.v1";
+      const tutorialKey = "sunset-drive.tutorial.v1";
+      const touchControls = window.matchMedia("(pointer: coarse)");
+      imports.env.drive_tutorial_seen = () => {
+        try { return Number(localStorage.getItem(tutorialKey) === "1"); }
+        catch { return 0; }
+      };
+      imports.env.drive_finish_tutorial = () => {
+        try { localStorage.setItem(tutorialKey, "1"); } catch { /* Session only. */ }
+      };
       imports.env.drive_load_garage = () => {
         try { return Number(localStorage.getItem(garageKey)) >>> 0; }
         catch { return 0; }
@@ -163,7 +172,8 @@
         catch { /* Storage may be unavailable in private browsing. */ }
       };
       imports.env.drive_commands = () => {
-        const result = pending | ((document.hidden || unfocused || lostFocus) ? 32 : 0);
+        const result = pending | ((document.hidden || unfocused || lostFocus) ? 32 : 0)
+          | (touchControls.matches ? 64 : 0);
         pending = 0;
         lostFocus = false;
         return result;

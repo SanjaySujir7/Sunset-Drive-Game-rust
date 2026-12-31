@@ -104,6 +104,8 @@ async fn main() {
     let mut volume = 0.35;
     let mut pickup_duck = 0_f32;
     let mut started = false;
+    let mut tutorial_seen = platform::tutorial_seen();
+    let mut tip_remaining = 0_f32;
     let mut paused = false;
     let mut best = 0;
     let ui = ui::Interface::new();
@@ -126,9 +128,8 @@ async fn main() {
         if is_key_pressed(KeyCode::M) || commands & 16 != 0 {
             muted = !muted;
         }
-        if (is_key_pressed(KeyCode::Space) || commands & 1 != 0)
-            && (!started || game.crash.is_some())
-        {
+        let start_pressed = is_key_pressed(KeyCode::Space) || commands & 1 != 0;
+        if start_pressed && (!started || game.crash.is_some()) {
             if preview_apex && !garage.owned {
                 if garage.buy_apex() {
                     garage.save();
@@ -141,6 +142,11 @@ async fn main() {
                 game.top_speed = game::car_top_speed(garage.equipped);
                 started = true;
                 paused = false;
+                tip_remaining = if tutorial_seen { 0. } else { 5. };
+                if !tutorial_seen {
+                    tutorial_seen = true;
+                    platform::finish_tutorial();
+                }
             }
         }
         if started
@@ -152,11 +158,11 @@ async fn main() {
         {
             paused = !paused;
         }
+        let left = is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::A) || commands & 2 != 0;
+        let right =
+            is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::D) || commands & 4 != 0;
         if started && !paused {
-            let left =
-                is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::A) || commands & 2 != 0;
-            let right =
-                is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::D) || commands & 4 != 0;
+            tip_remaining = (tip_remaining - dt as f32).max(0.);
             let driving = game.crash.is_none();
             let previous_coins = game.coins;
             game.advance((dt as f32).min(0.1), right as i32 - left as i32);
@@ -254,6 +260,9 @@ async fn main() {
             best,
             preview_apex && !garage.owned,
         );
+        if tip_remaining > 0. && !paused && game.crash.is_none() {
+            ui.first_drive_tip(commands & 64 != 0, tip_remaining.min(1.));
+        }
         if browsing && ui.browse_garage(garage, preview_apex) {
             preview_apex = !preview_apex;
             if garage.select(preview_apex) {

@@ -3,6 +3,8 @@
 unsafe extern "C" {
     fn drive_commands() -> u32;
     fn drive_ready();
+    fn drive_tutorial_seen() -> u32;
+    fn drive_finish_tutorial();
     fn drive_load_garage() -> u32;
     fn drive_save_garage(value: u32);
     fn drive_report(
@@ -74,6 +76,31 @@ pub fn ready() {
     #[cfg(target_arch = "wasm32")]
     unsafe {
         drive_ready();
+    }
+}
+
+pub fn tutorial_seen() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    unsafe {
+        drive_tutorial_seen() != 0
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    garage_path().with_file_name("tutorial-v1").is_file()
+}
+
+pub fn finish_tutorial() {
+    #[cfg(target_arch = "wasm32")]
+    unsafe {
+        drive_finish_tutorial();
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let path = garage_path().with_file_name("tutorial-v1");
+        if let Err(err) =
+            std::fs::create_dir_all(path.parent().unwrap()).and_then(|_| std::fs::write(path, b"1"))
+        {
+            eprintln!("Could not save tutorial completion: {err}");
+        }
     }
 }
 

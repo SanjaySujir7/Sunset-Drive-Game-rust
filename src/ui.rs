@@ -47,6 +47,53 @@ fn stripe(x: f32, y: f32, w: f32, h: f32, color: Color) {
 }
 
 impl Interface {
+    pub fn first_drive_tip(&self, touch: bool, opacity: f32) {
+        let w = screen_width();
+        let h = screen_height();
+        let width = (w - 24.).min(400.);
+        let top = if w < h {
+            74. + 96. * (w / 570.).min(h / 640.)
+        } else {
+            64.
+        };
+        draw_rectangle(
+            (w - width) * 0.5,
+            top,
+            width,
+            58.,
+            Color::new(0.09, 0.07, 0.14, 0.93 * opacity),
+        );
+        let controls = if touch {
+            "Swipe sideways to steer."
+        } else {
+            "Steer with A/D or the arrow keys."
+        };
+        for (text, size, baseline, mut color) in [
+            (
+                "Dodge traffic and collect coins.",
+                24,
+                25.,
+                Color::from_hex(0xffcb60),
+            ),
+            (controls, 19, 48., WHITE),
+        ] {
+            color.a = opacity;
+            let measured = measure_text(text, Some(&self.label), size, 1.).width;
+            let scale = ((width - 18.) / measured).min(1.);
+            draw_text_ex(
+                text,
+                (w - measured * scale) * 0.5,
+                top + baseline,
+                TextParams {
+                    font: Some(&self.label),
+                    font_size: size,
+                    font_scale: scale,
+                    color,
+                    ..Default::default()
+                },
+            );
+        }
+    }
     // Both arrows wrap to the other car in the two-car lineup.
     pub fn browse_garage(&self, garage: crate::garage::Garage, apex: bool) -> bool {
         let (w, h) = (screen_width(), screen_height());
