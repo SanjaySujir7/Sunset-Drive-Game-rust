@@ -47,7 +47,9 @@ pub fn panel(points: [Vec3; 4], color: u32) {
 // Static, repeated objects are built once at startup and reused with a model matrix.
 pub struct Cached {
     pub player: [Mesh; 2],
+    pub apex: [Mesh; 2],
     pub traffic: Mesh,
+    pub truck: Mesh,
     pub parked: [Mesh; 2],
     pub barrier: Mesh,
     pub drums: Mesh,
@@ -57,6 +59,7 @@ pub struct Cached {
 
 pub fn build_cached(models: &Models) -> Cached {
     Cached {
+        apex: [false, true].map(build_apex),
         player: [false, true].map(|braking| {
             let mut builder = MeshBuilder::new();
             build_car(&mut builder, models, braking);
@@ -67,6 +70,7 @@ pub fn build_cached(models: &Models) -> Cached {
             build_traffic_car(&mut builder, models, false, false);
             builder.build()
         },
+        truck: build_truck(models),
         parked: [false, true].map(|blink| {
             let mut builder = MeshBuilder::new();
             build_traffic_car(&mut builder, models, true, blink);
@@ -283,6 +287,221 @@ fn build_car(builder: &mut MeshBuilder, parts: &Models, braking: bool) {
     }
 }
 
+// A low track coupe with arched fenders wrapped around the animated wheels.
+fn build_apex(braking: bool) -> Mesh {
+    let mut b = MeshBuilder::new();
+    let paint = 0x18bda9;
+    let carbon = 0x1b2430;
+    let ring = |z: f32| {
+        let axle = (z + 1.17).abs().min((z - 1.23).abs());
+        let fender = (-4. * axle * axle).exp();
+        let arch = if axle < 0.44 {
+            0.37 + (0.44 * 0.44 - axle * axle).sqrt()
+        } else {
+            0.26
+        };
+        let taper = ((z.abs() - 1.55) / 0.45).clamp(0., 1.);
+        let w = 0.99 + 0.12 * fender - 0.14 * taper;
+        let sill = 0.67 + 0.20 * fender - 0.13 * taper;
+        let deck = 0.71 + 0.10 * ((z + 1.) / 2.).clamp(0., 1.) - 0.18 * (-z - 1.).max(0.);
+        [
+            vec3(-w, arch, z),
+            vec3(-w, sill, z),
+            vec3(-w * 0.79, sill + 0.04, z),
+            vec3(-0.63, deck, z),
+            vec3(0.63, deck, z),
+            vec3(w * 0.79, sill + 0.04, z),
+            vec3(w, sill, z),
+            vec3(w, arch, z),
+        ]
+    };
+    for i in 0..48 {
+        let a = ring(-2. + i as f32 / 12.);
+        let c = ring(-2. + (i + 1) as f32 / 12.);
+        for (j, tint) in [
+            0x128f87, 0x55e1c7, paint, 0x22cbb5, paint, 0x55e1c7, 0x128f87,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            b.panel([a[j], a[j + 1], c[j + 1], c[j]], tint);
+        }
+    }
+    for z in [-2., 2.] {
+        let r = ring(z);
+        for j in 0..3 {
+            b.panel([r[j], r[j + 1], r[6 - j], r[7 - j]], paint);
+        }
+    }
+    // Crown the greenhouse in both directions. The windshield flows over a
+    // narrow painted roof into a long backlight between two flying buttresses.
+    let cabin = [
+        (-1.13, 0.68, 0.75),
+        (-0.88, 0.72, 0.94),
+        (-0.55, 0.69, 1.19),
+        (-0.32, 0.63, 1.29),
+        (0.02, 0.63, 1.31),
+        (0.31, 0.65, 1.26),
+        (0.64, 0.67, 1.10),
+        (1.06, 0.69, 0.84),
+    ]
+    .map(|(z, w, h)| {
+        let belt = 0.74 + 0.05 * (z + 1.13) / 2.19;
+        let shoulder = belt + (h - belt) * 0.82;
+        [
+            vec3(-0.83, belt, z),
+            vec3(-w, shoulder, z),
+            vec3(-w * 0.78, h - 0.025, z),
+            vec3(0., h, z),
+            vec3(w * 0.78, h - 0.025, z),
+            vec3(w, shoulder, z),
+            vec3(0.83, belt, z),
+        ]
+    });
+    for (i, pair) in cabin.windows(2).enumerate() {
+        let (a, c) = (pair[0], pair[1]);
+        for j in 0..6 {
+            let side_glass = j == 0 || j == 5;
+            let tint = if side_glass {
+                0x182c39
+            } else if (3..5).contains(&i) {
+                paint
+            } else if j == 1 || j == 4 {
+                0x365062
+            } else {
+                0x486478
+            };
+            b.panel([a[j], a[j + 1], c[j + 1], c[j]], tint);
+        }
+        for (edge, inner) in [(1, 2), (5, 4)] {
+            b.panel(
+                [
+                    a[edge],
+                    a[edge].lerp(a[inner], 0.20),
+                    c[edge].lerp(c[inner], 0.20),
+                    c[edge],
+                ]
+                .map(|p| p + Vec3::Y * 0.003),
+                paint,
+            );
+        }
+    }
+    for side in [-1., 1.] {
+        let p = |x, y, z| vec3(side * x, y, z);
+        b.panel(
+            [
+                p(0.98, 0.36, -0.51),
+                p(1.01, 0.55, 0.24),
+                p(1.06, 0.68, 0.60),
+                p(1.02, 0.34, 0.45),
+            ],
+            carbon,
+        );
+        b.block(side * 1.01, 0.25, 0., 0.13, 0.08, 1.26, carbon);
+        b.block(side * 0.89, 0.89, -0.52, 0.26, 0.09, 0.19, paint);
+        b.panel(
+            [
+                p(0.39, 0.54, -2.01),
+                p(0.78, 0.54, -2.01),
+                p(0.87, 0.65, -1.80),
+                p(0.77, 0.65, -1.80),
+            ],
+            0xfff5d2,
+        );
+        b.block(
+            side * 0.65,
+            0.52,
+            2.012,
+            0.50,
+            0.065,
+            0.04,
+            if braking { 0xff593b } else { 0xc7242d },
+        );
+        // Raised rear haunch running from the roof rail to the tail, with a
+        // visible channel between the buttress and the engine cover.
+        let crest = [
+            p(0.65, 1.25, 0.29),
+            p(0.80, 1.11, 0.73),
+            p(0.91, 0.96, 1.24),
+            p(0.93, 0.85, 1.74),
+        ];
+        for edge in crest.windows(2) {
+            let foot = |v: Vec3| vec3(v.x + side * 0.075, 0.80, v.z);
+            let bevel = vec3(-side * 0.064, -0.012, 0.);
+            b.panel([foot(edge[0]), edge[0], edge[1], foot(edge[1])], paint);
+            b.panel(
+                [edge[0], edge[0] + bevel, edge[1] + bevel, edge[1]],
+                0x6adac3,
+            );
+            b.panel(
+                [
+                    edge[0] + bevel,
+                    foot(edge[0]) + bevel * 2.,
+                    foot(edge[1]) + bevel * 2.,
+                    edge[1] + bevel,
+                ],
+                0x147568,
+            );
+        }
+        // Deep front brake ducts and contrasting hood vents set into the nose.
+        b.panel(
+            [
+                p(0.49, 0.31, -2.007),
+                p(0.78, 0.33, -2.007),
+                p(0.84, 0.48, -2.007),
+                p(0.55, 0.45, -2.007),
+            ],
+            carbon,
+        );
+        let hood = |x, z| p(x, ring(z)[3].y + 0.006, z);
+        b.panel(
+            [
+                hood(0.27, -1.76),
+                hood(0.38, -1.70),
+                hood(0.53, -1.24),
+                hood(0.34, -1.37),
+            ],
+            carbon,
+        );
+        // A swept lip follows the tail instead of a box-shaped wing.
+        let lip = [
+            p(0., 0.92, 1.81),
+            p(0.99, 0.96, 1.70),
+            p(1.03, 1.00, 1.86),
+            p(0., 0.97, 1.98),
+        ];
+        b.panel(lip, 0x25323b);
+        b.panel(
+            [
+                lip[2],
+                lip[3],
+                lip[3] - Vec3::Y * 0.045,
+                lip[2] - Vec3::Y * 0.045,
+            ],
+            paint,
+        );
+        b.block(side * 0.67, 0.86, 1.84, 0.08, 0.20, 0.12, carbon);
+    }
+    b.panel(
+        [
+            vec3(-0.43, 0.30, -2.009),
+            vec3(0.43, 0.30, -2.009),
+            vec3(0.32, 0.45, -2.009),
+            vec3(-0.32, 0.45, -2.009),
+        ],
+        carbon,
+    );
+    b.block(0., 0.25, -1.91, 1.78, 0.055, 0.28, carbon);
+    b.block(0., 0.30, 1.96, 1.72, 0.17, 0.15, carbon);
+    for i in -2..=2 {
+        b.block(i as f32 * 0.28, 0.23, 1.92, 0.038, 0.16, 0.32, carbon);
+    }
+    for i in 0..5 {
+        b.block(0., 0.823, 1.04 + i as f32 * 0.12, 0.94, 0.027, 0.07, carbon);
+    }
+    b.build()
+}
+
 fn build_barrier(builder: &mut MeshBuilder) {
     let (x, z) = (0., 0.);
     for side in [-1., 1.] {
@@ -423,6 +642,31 @@ fn build_cargo(builder: &mut MeshBuilder) {
     }
 }
 
+fn build_truck(models: &Models) -> Mesh {
+    let mut b = MeshBuilder::new();
+    b.block(0., 0.57, 0., 2.12, 0.33, 6.45, 0x34303c);
+    b.block(0., 1.45, -2.36, 2.22, 1.65, 1.65, 0x228785);
+    b.block(0., 1.78, -2.38, 2.24, 0.65, 1.48, 0x283f50);
+    b.block(0., 1.97, 0.88, 2.40, 2.36, 4.74, 0xdfcea9);
+    for side in [-1., 1.] {
+        b.block(side * 1.2, 1.48, 0.88, 0.025, 0.28, 4.72, 0xcf6136);
+        b.block(side * 0.59, 1.96, 3.27, 1.14, 2.20, 0.05, 0xbcb3a3);
+        b.block(side * 0.18, 1.96, 3.31, 0.055, 2.13, 0.05, 0x565665);
+        b.block(side * 0.93, 0.67, 3.24, 0.30, 0.18, 0.08, 0xf03c31);
+        for axle in [-2.38, 1.49, 2.45] {
+            b.append(
+                &models.tire,
+                Mat4::from_scale_rotation_translation(
+                    Vec3::splat(1.2),
+                    Quat::from_rotation_y(side * FRAC_PI_2),
+                    vec3(side * 1.0, 0.44, axle),
+                ),
+            );
+        }
+    }
+    b.build()
+}
+
 fn obstacle(kind: Hazard, x: f32, z: f32, textures: &Textures) {
     let at = vec3(x, 0., z);
     match kind {
@@ -444,6 +688,15 @@ fn obstacle(kind: Hazard, x: f32, z: f32, textures: &Textures) {
                 WHITE,
             );
             place(&textures.cached.traffic, at, Quat::IDENTITY);
+        }
+        Hazard::Truck => {
+            draw_plane(
+                at + vec3(0., 0.019, 0.16),
+                vec2(1.54, 3.58),
+                Some(&textures.shadow),
+                WHITE,
+            );
+            place(&textures.cached.truck, at, Quat::IDENTITY);
         }
         Hazard::Barrier => {
             draw_plane(
@@ -546,34 +799,42 @@ fn build_ramp(builder: &mut MeshBuilder) {
     }
 }
 
-pub fn draw(game: &Game, textures: &Textures, showcase: bool) {
+pub fn draw(game: &Game, textures: &Textures, showcase: bool, apex: bool) {
     let distance = game.meters + game.crash.as_ref().map_or(0., |hit| hit.slide);
     let shake = game.crash.as_ref().map_or(Vec3::ZERO, |hit| {
         let t = hit.age;
         vec3((t * 64.).sin(), (t * 49.).sin(), 0.) * hit.impact * 0.009 * (-6. * t).exp()
     });
-    textures.skyline();
-    let camera_x = game.x * 0.72;
+    textures.skyline(distance);
+    let aspect = screen_width() / screen_height().max(1.);
+    // A tall screen needs more camera distance, not a cropped landscape shot.
+    let portrait_pullback = (1. / aspect.max(0.25) - 1.).max(0.);
+    let camera_x = game.x * 0.72 / (1. + portrait_pullback * 2.);
     let lift = game.height();
     let camera = if showcase {
         Camera3D {
             up: Vec3::Y,
-            position: vec3(0., 2.1, 5.7),
+            position: vec3(0., 2.1 + portrait_pullback, 5.7 + 3. * portrait_pullback),
             target: vec3(0., 0.1, -4.3),
             fovy: 48f32.to_radians(),
             ..Default::default()
         }
     } else {
+        let pace = game.difficulty();
         Camera3D {
             up: Vec3::Y,
-            position: vec3(camera_x, 3.8 + lift * 0.58 + game.suspension * 0.8, 8.8) + shake,
-            target: vec3(camera_x, 1.6 + lift * 0.58, -1.2),
-            fovy: 48f32.to_radians(),
+            position: vec3(
+                camera_x,
+                3.8 - 0.65 * pace + lift * 0.58 + game.suspension * 0.8 + portrait_pullback * 2.6,
+                8.8 - 0.7 * pace + portrait_pullback * 7.,
+            ) + shake,
+            target: vec3(camera_x, 1.6 - 0.35 * pace + lift * 0.58, -1.2),
+            fovy: (48. + 8. * pace).to_radians(),
             ..Default::default()
         }
     };
     let yaw = if showcase {
-        2.38 + 0.08 * (get_time() as f32 * 0.6).sin()
+        2.38 + (if apex { 0.72 } else { 0.08 }) * (get_time() as f32 * 0.45).sin()
     } else {
         game.yaw()
     };
@@ -588,7 +849,11 @@ pub fn draw(game: &Game, textures: &Textures, showcase: bool) {
         ),
     );
     gl_use_material(&textures.lighting);
-    textures.road(distance);
+    textures.lighting.set_uniform(
+        "TunnelZ",
+        vec2(distance - game.tunnel.end, distance - game.tunnel.start),
+    );
+    textures.road(distance, &game.tunnel);
     for (index, row) in game.rows.iter().enumerate().filter(|_| !showcase) {
         let z = distance - row.distance;
         if z < -136. {
@@ -605,7 +870,7 @@ pub fn draw(game: &Game, textures: &Textures, showcase: bool) {
                 && hit.row == index
                 && hit.lane == lane
             {
-                if matches!(kind, Hazard::Parked | Hazard::Traffic) {
+                if matches!(kind, Hazard::Parked | Hazard::Traffic | Hazard::Truck) {
                     // The struck vehicle rolls forward while our car skids to rest.
                     object_z -= hit.slide + hit.impact * 0.14 * (1. - (-3. * hit.age).exp());
                     obstacle(*kind, lane as f32 * LANE, object_z, textures);
@@ -619,6 +884,9 @@ pub fn draw(game: &Game, textures: &Textures, showcase: bool) {
         let x = row.lane as f32 * LANE;
         if row.ramp {
             place(&textures.cached.ramp, vec3(x, 0., z), Quat::IDENTITY);
+        }
+        if !row.has_trail {
+            continue;
         }
         for (i, offset) in TRAIL.into_iter().enumerate() {
             let depth = z - offset;
@@ -679,7 +947,12 @@ pub fn draw(game: &Game, textures: &Textures, showcase: bool) {
     unsafe {
         get_internal_gl().quad_gl.push_model_matrix(pose);
     }
-    draw_mesh(&textures.cached.player[game.braking as usize]);
+    let body = if apex {
+        &textures.cached.apex
+    } else {
+        &textures.cached.player
+    };
+    draw_mesh(&body[game.braking as usize]);
     unsafe {
         get_internal_gl().quad_gl.pop_model_matrix();
     }
@@ -708,6 +981,9 @@ pub fn draw(game: &Game, textures: &Textures, showcase: bool) {
     for side in [-1., 1.] {
         for i in 0..5 {
             let z = 5. + distance % 18. - i as f32 * 18.;
+            if distance - z >= crate::game::COAST_START {
+                continue;
+            }
             glow(
                 vec3(side * 4.32, 7.13, z),
                 3.8,

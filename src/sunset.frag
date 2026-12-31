@@ -9,6 +9,7 @@ varying highp vec2 uv;
 uniform sampler2D Texture;
 // Streetlight offset, vehicle x, heading and brake intensity.
 uniform vec4 Drive;
+uniform vec2 TunnelZ;
 
 void main() {
     vec4 albedo = texture2D(Texture, uv) * color;
@@ -50,6 +51,8 @@ void main() {
     float fog = 1.0-exp(-0.00013*distance*distance);
     // Keep the center of the roadway legible through the sunset haze.
     float strength = mix(0.58,1.0,smoothstep(4.8,10.0,edge));
-    rgb = mix(rgb,vec3(0.89,0.54,0.46),fog*strength);
+    float tunnel = smoothstep(TunnelZ.x,TunnelZ.x+7.0,world.z)
+                 * (1.0-smoothstep(TunnelZ.y-7.0,TunnelZ.y,world.z));
+    rgb = mix(rgb,mix(vec3(0.89,0.54,0.46),vec3(0.12,0.10,0.23),tunnel),fog*strength);
     gl_FragColor = vec4(rgb,albedo.a);
 }

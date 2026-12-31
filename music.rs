@@ -135,6 +135,73 @@ pub fn render() {
         contact(t) + 0.55 * contact(t - 0.068)
     });
     write("landing.wav", landing);
+
+    // Ten seamless one-second engine loops, each an integer number of firing
+    // pulses per loop so pitch and harmonics line up across the loop point.
+    // They are played together and crossfaded by the game as the car speeds up.
+    let frames = RATE;
+    let layers = [48usize, 60, 68, 80, 92, 108, 128, 148, 172, 200];
+    for (layer, &cycles) in layers.iter().enumerate() {
+        let position = layer as f32 / (layers.len() - 1) as f32;
+        let fundamental = cycles as f32;
+        // Exhaust brightness opens up as engine speed rises.
+        let cutoff = 420. + 1150. * position;
+        let mut harmonics = Vec::new();
+        for h in 1..=16usize {
+            let frequency = fundamental * h as f32;
+            let rolloff = (-frequency / cutoff).exp();
+            let exhaust = 1. + 0.75 * (-((frequency - 170.) / 100.).powi(2)).exp();
+            let gain = rolloff / (h as f32).powf(0.78) * exhaust;
+            if gain > 0.0008 {
+                harmonics.push((h as f32, gain));
+            }
+        }
+        // Airflow texture built from partials on the loop's 1 Hz grid, so it
+        // wraps cleanly with a pink-ish slope and a mid-band presence lift.
+        let mut state = 0x9e37_79b9u32 ^ (layer as u32 + 1).wrapping_mul(0x85eb_ca6b);
+        let mut random = || {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            state as f32 / u32::MAX as f32
+        };
+        let mut air = Vec::new();
+        for _ in 0..36 {
+            let frequency = 90. + random() * 2300.;
+            let k = frequency.round().max(1.) as usize;
+            let phase = random() * TAU;
+            let presence = 0.45 + 0.55 * (-((frequency - 520.) / 520.).powi(2)).exp();
+            let gain = 0.055 * presence / (frequency / 200.).sqrt();
+            air.push((k as f32, phase, gain));
+        }
+        let half = cycles / 2;
+        let mut engine = Vec::with_capacity(frames);
+        for i in 0..frames {
+            let u = i as f32 / frames as f32;
+            let phase = TAU * cycles as f32 * u;
+            let cycle = (cycles as f32 * u).fract();
+            // Soft firing pulse: quick pressure rise then an exhaust decay.
+            let pulse = (1. - (-cycle * 55.).exp()) * (-cycle * 4.2).exp();
+            let tone: f32 = harmonics
+                .iter()
+                .map(|&(h, gain)| gain * (phase * h).sin())
+                .sum();
+            let texture: f32 = air
+                .iter()
+                .map(|&(k, offset, gain)| gain * (TAU * k * u + offset).sin())
+                .sum();
+            // Alternating bank lope gives a V-engine burble at half firing rate.
+            let lope = 0.82 + 0.18 * (TAU * half as f32 * u + 0.4).sin();
+            engine
+                .push((tone * (0.72 + 0.28 * pulse) * lope + texture * (0.6 + 0.4 * pulse)) * 0.9);
+        }
+        // Match RMS so layers crossfade at a similar perceived level.
+        let rms = (engine.iter().map(|s| s * s).sum::<f32>() / frames as f32).sqrt();
+        let peak = engine.iter().fold(0f32, |max, s| max.max(s.abs()));
+        let scale = (0.22 / rms.max(0.001)).min(0.95 / peak.max(0.001));
+        for sample in &mut engine {
+            *sample *= scale;
+        }
+        write(&format!("engine{layer}.wav"), engine);
+    }
 }
 
 fn write(name: &str, mix: impl IntoIterator<Item = f32>) {

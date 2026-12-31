@@ -1,0 +1,17 @@
+Engine loop sound
+=================
+
+Title:   Ferrari_motor_idle
+Author:  jtvdb
+Source:  https://freesound.org/people/jtvdb/sounds/857147/
+License: CC0 1.0 Universal (Public Domain Dedication)
+         https://creativecommons.org/publicdomain/zero/1.0/
+
+The sound was downloaded from Freesound as the high-quality MP3 preview on
+2026-12-31. For the bundled asset (web/engine-loop.wav) a 4.0 second section
+starting at 9.0 s was cut with a 0.6 second equal-power crossfade to make a
+seamless loop. It was mixed to mono, lightly equalised (high-pass 48 Hz,
+-1.5 dB at 200 Hz, +1.5 dB at 900 Hz, +1.2 dB at 2.4 kHz, low-pass 9 kHz),
+peak normalised, and resampled to 32 kHz 16-bit PCM.
+
+CC0 does not require attribution, but credit is included here for provenance.

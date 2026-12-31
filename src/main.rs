@@ -1,4 +1,6 @@
+mod fx;
 mod game;
+mod garage;
 mod models;
 mod platform;
 mod scene;
@@ -37,6 +39,7 @@ async fn main() {
         benchmark_scene(&textures).await;
         return;
     }
+    let motion = fx::MotionBlur::new();
     let music = load_sound_from_bytes(include_bytes!(concat!(env!("OUT_DIR"), "/drive.wav")))
         .await
         .unwrap();
@@ -67,12 +70,46 @@ async fn main() {
     let impact = load_sound_from_bytes(include_bytes!(concat!(env!("OUT_DIR"), "/impact.wav")))
         .await
         .unwrap();
+    // Native builds crossfade pre-rendered loops; the browser build loops and
+    // pitches a bundled engine recording from game.js instead.
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut engine = Vec::new();
+    #[cfg(not(target_arch = "wasm32"))]
+    for bytes in [
+        &include_bytes!(concat!(env!("OUT_DIR"), "/engine0.wav"))[..],
+        &include_bytes!(concat!(env!("OUT_DIR"), "/engine1.wav"))[..],
+        &include_bytes!(concat!(env!("OUT_DIR"), "/engine2.wav"))[..],
+        &include_bytes!(concat!(env!("OUT_DIR"), "/engine3.wav"))[..],
+        &include_bytes!(concat!(env!("OUT_DIR"), "/engine4.wav"))[..],
+        &include_bytes!(concat!(env!("OUT_DIR"), "/engine5.wav"))[..],
+        &include_bytes!(concat!(env!("OUT_DIR"), "/engine6.wav"))[..],
+        &include_bytes!(concat!(env!("OUT_DIR"), "/engine7.wav"))[..],
+        &include_bytes!(concat!(env!("OUT_DIR"), "/engine8.wav"))[..],
+        &include_bytes!(concat!(env!("OUT_DIR"), "/engine9.wav"))[..],
+    ] {
+        engine.push(load_sound_from_bytes(bytes).await.unwrap());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    for sound in &engine {
+        play_sound(
+            sound,
+            PlaySoundParams {
+                looped: true,
+                volume: 0.,
+            },
+        );
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut engine_levels = [0_f32; 10];
     let mut volume = 0.35;
     let mut pickup_duck = 0_f32;
     let mut started = false;
     let mut paused = false;
     let mut best = 0;
     let ui = ui::Interface::new();
+    let mut garage = garage::Garage::load();
+    let mut preview_apex = garage.equipped;
+    let showroom = Game::new();
     platform::ready();
     let mut frame_start = get_time();
     let mut dt = FRAME_INTERVAL;
@@ -92,12 +129,19 @@ async fn main() {
         if (is_key_pressed(KeyCode::Space) || commands & 1 != 0)
             && (!started || game.crash.is_some())
         {
-            if game.crash.is_some() {
-                game = Game::new();
-                macroquad::audio::stop_sound(&impact);
+            if preview_apex && !garage.owned {
+                if garage.buy_apex() {
+                    garage.save();
+                }
+            } else {
+                if game.crash.is_some() {
+                    game = Game::new();
+                    macroquad::audio::stop_sound(&impact);
+                }
+                game.top_speed = game::car_top_speed(garage.equipped);
+                started = true;
+                paused = false;
             }
-            started = true;
-            paused = false;
         }
         if started
             && game.crash.is_none()
@@ -114,7 +158,12 @@ async fn main() {
             let right =
                 is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::D) || commands & 4 != 0;
             let driving = game.crash.is_none();
+            let previous_coins = game.coins;
             game.advance((dt as f32).min(0.1), right as i32 - left as i32);
+            if game.coins > previous_coins {
+                garage.wallet = garage.wallet.saturating_add(game.coins - previous_coins);
+                garage.save();
+            }
             if !muted && game.landed {
                 play_sound(
                     &landing,
@@ -131,7 +180,7 @@ async fn main() {
                         if game.trail_complete { &complete } else { bell },
                         PlaySoundParams {
                             looped: false,
-                            volume: 0.42,
+                            volume: 0.09,
                         },
                     );
                 }
@@ -156,14 +205,61 @@ async fn main() {
         } else if paused || game.crash.is_some() {
             0.12
         } else {
-            0.35 - 0.13 * (pickup_duck / 0.16).min(1.)
+            0.35 - 0.02 * (pickup_duck / 0.16).min(1.)
         };
         if volume != target_volume {
             volume = target_volume;
             set_sound_volume(&music, volume);
         }
-        scene::draw(&game, &textures, !started);
-        ui.draw(&game, started, paused, muted, best);
+        // Crossfade adjacent engine loops across the speed range while the car
+        // is running; fade out for menu, pause, mute, blur and crashes.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let engine_fade = 1. - (-dt as f32 * 9.).exp();
+            let engine_boost = if started && !paused && game.crash.is_none() && !muted && !away {
+                let speed = ((game.speed() - game::START_SPEED)
+                    / (game.top_speed - game::START_SPEED))
+                    .clamp(0., 1.);
+                Some((0.08 + 0.92 * speed, 0.06 + 0.09 * speed))
+            } else {
+                None
+            };
+            for (index, sound) in engine.iter().enumerate() {
+                let target = engine_boost.map_or(0., |(rev, gain)| {
+                    let position = rev * (engine.len() - 1) as f32;
+                    (1. - (position - index as f32).abs()).clamp(0., 1.) * gain
+                });
+                engine_levels[index] += (target - engine_levels[index]) * engine_fade;
+                if target == 0. && engine_levels[index] < 0.001 {
+                    engine_levels[index] = 0.;
+                }
+                set_sound_volume(sound, engine_levels[index]);
+            }
+        }
+        let browsing = !started || game.crash.as_ref().is_some_and(|hit| hit.age >= 0.85);
+        if browsing {
+            scene::draw(&showroom, &textures, true, preview_apex);
+        } else {
+            scene::draw(&game, &textures, false, garage.equipped);
+        }
+        let blur = fx::strength(game.speed());
+        if started && !paused && !away && game.crash.is_none() && blur > 0. {
+            motion.present(blur);
+        }
+        ui.draw(
+            &game,
+            started,
+            paused,
+            muted,
+            best,
+            preview_apex && !garage.owned,
+        );
+        if browsing && ui.browse_garage(garage, preview_apex) {
+            preview_apex = !preview_apex;
+            if garage.select(preview_apex) {
+                garage.save();
+            }
+        }
         platform::report(
             if !started {
                 0
@@ -174,9 +270,14 @@ async fn main() {
             } else {
                 1
             },
-            game.score(),
-            game.coins,
-            game.speed(),
+            &game,
+            muted,
+            if preview_apex && !garage.owned {
+                garage::PRICE
+            } else {
+                0
+            },
+            garage.wallet,
         );
         next_frame().await;
         // Include drawing and any VSync wait in the frame budget.
@@ -205,7 +306,7 @@ async fn benchmark_scene(textures: &scenery::Textures) {
             game = Game::new();
         }
         let start = get_time();
-        scene::draw(&game, textures, false);
+        scene::draw(&game, textures, false, false);
         let submitted = get_time();
         next_frame().await;
         if frame >= 30 {

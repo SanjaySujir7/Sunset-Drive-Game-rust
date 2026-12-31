@@ -1,5 +1,5 @@
 use crate::{
-    game::LANE,
+    game::{COAST_START, LANE, Tunnel},
     scene::{block, panel},
 };
 use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, Comparison, Equation};
@@ -39,6 +39,122 @@ fn texture(w: u16, h: u16, pixel: impl Fn(f32, f32) -> Color) -> Texture2D {
         }
     }
     Texture2D::from_image(&image)
+}
+
+fn coast(distance: f32) {
+    let near = (distance - COAST_START).min(35.);
+    let far = -150.;
+    let length = near - far;
+    let z = (near + far) * 0.5;
+    // Raised causeway with a sandy shelf on the left and open water to the right.
+    block(0., -0.88, z, 11.6, 1.7, length, 0x827975);
+    draw_plane(
+        vec3(0., -1.65, z),
+        vec2(230., length * 0.5),
+        None,
+        Color::from_hex(0x337e8b),
+    );
+    draw_plane(
+        vec3(-18., -1.45, z),
+        vec2(14., length * 0.5),
+        None,
+        Color::from_hex(0xd8bb91),
+    );
+    let tile = (distance / 12.).floor() as i32;
+    for i in tile - 2..=tile + 12 {
+        let marker = i as f32 * 12.;
+        if marker < COAST_START {
+            continue;
+        }
+        let z = distance - marker;
+        let x = 9. + hash(i as u32, 31) * 25.;
+        draw_plane(
+            vec3(x, -1.63, z),
+            vec2(2.5, 0.11),
+            None,
+            Color::from_hex(0x93c4bf),
+        );
+        draw_plane(
+            vec3(x + 6., -1.63, z - 1.),
+            vec2(1.4, 0.09),
+            None,
+            Color::from_hex(0x74b0b1),
+        );
+        if i.rem_euclid(12) == 0 {
+            // A red-banded lighthouse on the outer beach.
+            for band in 0..5 {
+                let width = 2.4 - band as f32 * 0.21;
+                block(
+                    -22.,
+                    band as f32 * 1.3 - 0.78,
+                    z,
+                    width,
+                    1.3,
+                    width,
+                    if band % 2 == 0 { 0xf0ddc0 } else { 0xaf483f },
+                );
+            }
+            block(-22., 5.8, z, 2.1, 0.3, 2.1, 0x384351);
+            block(-22., 6.5, z, 1.25, 1.15, 1.25, 0xffdd87);
+            block(-22., 7.2, z, 2., 0.27, 2., 0x9a483f);
+        }
+    }
+}
+
+fn neon_tunnel(distance: f32, tunnel: &Tunnel) {
+    let near = (distance - tunnel.start).min(38.);
+    let far = (distance - tunnel.end).max(-150.);
+    if near <= far {
+        return;
+    }
+    // Extrude an open-ended bore so the mouth approaches on the road and
+    // daylight is visible at the far portal before the car leaves it.
+    let profile = [
+        (-7.6, -0.15),
+        (-7.6, 5.2),
+        (-5.4, 10.),
+        (5.4, 10.),
+        (7.6, 5.2),
+        (7.6, -0.15),
+    ];
+    for (edge, color) in profile
+        .windows(2)
+        .zip([0x343247, 0x252639, 0x202232, 0x29283d, 0x353347])
+    {
+        let [(x, y), (u, v)] = [edge[0], edge[1]];
+        panel(
+            [
+                vec3(x, y, near),
+                vec3(u, v, near),
+                vec3(u, v, far),
+                vec3(x, y, far),
+            ],
+            color,
+        );
+    }
+    let mid = (near + far) * 0.5;
+    for side in [-1., 1.] {
+        let neon = if side < 0. { 0x5cebea } else { 0xff74cb };
+        block(side * 7.54, 1.35, mid, 0.10, 0.12, near - far, neon);
+    }
+    let mut z = distance - tunnel.start;
+    z -= ((z - near) / 14.).ceil() * 14.;
+    while z >= far {
+        for side in [-1., 1.] {
+            block(side * 7.48, 2.6, z, 0.17, 5.2, 0.34, 0x504c65);
+            panel(
+                [
+                    vec3(side * 7.49, 5.15, z),
+                    vec3(side * 5.36, 9.92, z),
+                    vec3(side * 5.36, 9.92, z - 0.19),
+                    vec3(side * 7.49, 5.15, z - 0.19),
+                ],
+                0x91bfef,
+            );
+        }
+        block(0., 9.88, z, 10.8, 0.12, 0.20, 0xbacfff);
+        z -= 14.;
+    }
 }
 
 fn mix(a: Color, b: Color, t: f32) -> Color {
@@ -118,7 +234,10 @@ impl Textures {
                     )),
                     ..Default::default()
                 },
-                uniforms: vec![UniformDesc::new("Drive", UniformType::Float4)],
+                uniforms: vec![
+                    UniformDesc::new("Drive", UniformType::Float4),
+                    UniformDesc::new("TunnelZ", UniformType::Float2),
+                ],
                 ..Default::default()
             },
         )
@@ -142,7 +261,7 @@ impl Textures {
         }
     }
 
-    pub fn skyline(&self) {
+    pub fn skyline(&self, distance: f32) {
         let (w, h) = (screen_width(), screen_height());
         clear_background(Color::from_hex(0xd99380));
         draw_texture_ex(
@@ -156,9 +275,23 @@ impl Textures {
             },
         );
         draw_circle(w * 0.53, h * 0.173, h * 0.048, Color::from_hex(0xfffac9));
+        let coast = ((distance - COAST_START + 60.) / 60.).clamp(0., 1.);
+        if coast > 0. {
+            draw_rectangle(
+                0.,
+                h * 0.30,
+                w,
+                h * 0.70,
+                mix(Color::from_hex(0xd99380), Color::from_hex(0x689ca5), coast),
+            );
+        }
+        if coast == 1. {
+            return;
+        }
         for layer in 0..2 {
             for i in 0..95 {
-                let height = h * (0.057 + hash(i, layer) * 0.078 - layer as f32 * 0.028);
+                let height =
+                    h * (0.057 + hash(i, layer) * 0.078 - layer as f32 * 0.028) * (1. - coast);
                 draw_rectangle(
                     i as f32 * w / 95.,
                     h * 0.31 - height,
@@ -170,7 +303,7 @@ impl Textures {
         }
     }
 
-    pub fn road(&self, distance: f32) {
+    pub fn road(&self, distance: f32, tunnel: &Tunnel) {
         for i in 0..14 {
             draw_plane(
                 vec3(0., 0., distance % 11. - i as f32 * 11.),
@@ -180,7 +313,9 @@ impl Textures {
             );
         }
         for side in [-1., 1.] {
-            self.roadside(side, distance);
+            if distance < COAST_START {
+                self.roadside(side, distance);
+            }
             block(side * 4.9, 0.008, -60., 0.13, 0.01, 140., 0xffcf73);
             block(side * 5.38, 0.1, -60., 0.28, 0.2, 140., 0x78717a);
             for (y, color) in [
@@ -196,9 +331,14 @@ impl Textures {
                 block(side * LANE / 2., 0.008, z, 0.12, 0.01, 2.8, 0xe9dfd1);
                 block(side * 5.42, 0.46, z, 0.12, 0.68, 0.16, 0x464251);
                 block(side * 5.29, 0.76, z, 0.09, 0.13, 0.09, 0xff9745);
+                // Short shoulder markings give the eye a nearby distance cue.
+                block(side * 5.08, 0.012, z, 0.17, 0.012, 1.35, 0xe2c596);
                 if i % 3 == 0 {
                     // Lamp spacing uses its own loop period to avoid popping.
                     let p = z + distance % 18. - distance % 6.;
+                    if distance - p >= COAST_START {
+                        continue;
+                    }
                     block(side * 5.7, 3.6, p, 0.11, 7.2, 0.11, 0x393345);
                     block(side * 4.9, 7.2, p, 1.71, 0.1, 0.12, 0x383342);
                     block(side * 4.32, 7.13, p, 0.75, 0.09, 0.28, 0xffedbd);
@@ -213,7 +353,10 @@ impl Textures {
                 (x, height, z)
             });
             // Keep all facades together so the GPU binds the window texture once.
-            for (x, height, z) in buildings {
+            for (x, height, z) in buildings
+                .into_iter()
+                .filter(|(_, _, z)| distance - z < COAST_START)
+            {
                 let tint = mix(WHITE, Color::from_hex(0xffc3a5), -z / 170.);
                 draw_cube(
                     vec3(x, height / 2., z),
@@ -222,7 +365,10 @@ impl Textures {
                     tint,
                 );
             }
-            for (x, height, z) in buildings {
+            for (x, height, z) in buildings
+                .into_iter()
+                .filter(|(_, _, z)| distance - z < COAST_START)
+            {
                 block(x, height + 0.5, z, 5., 1., 5., 0x493e53);
                 block(
                     x - side * 4.,
@@ -235,9 +381,13 @@ impl Textures {
                 );
             }
         }
+        if distance + 150. >= COAST_START {
+            coast(distance);
+            neon_tunnel(distance, tunnel);
+        }
         // Fill only remaining gaps after nearer surfaces have written depth.
         draw_plane(
-            vec3(0., -0.06, -60.),
+            vec3(0., if distance >= COAST_START { -3. } else { -0.06 }, -60.),
             vec2(75., 70.),
             None,
             Color::from_hex(0x49404c),

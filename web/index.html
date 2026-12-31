@@ -2,29 +2,51 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="theme-color" content="#181326">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Sunset Drive — Web Edition</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main aria-label="Sunset Drive">
-    <canvas id="glcanvas" tabindex="0" aria-label="Game. A or left arrow steers left; D or right arrow steers right. Space starts; P pauses; M mutes."></canvas>
-    <section id="loading" role="status">
-      <h1>SUNSET <span>DRIVE</span></h1>
-      <p id="message">Loading the road…</p>
-      <button id="enter" hidden>Enter game · enable sound</button>
-      <p id="hint">Keyboard or on-screen controls · landscape recommended</p>
+  <main id="app" aria-label="Sunset Drive">
+    <canvas id="glcanvas" tabindex="0" aria-label="Game. Steer with A and D, arrow keys, or swipe horizontally on the road. Space starts. P pauses. M mutes."></canvas>
+
+    <section id="loading" class="loading" role="status" aria-live="polite">
+      <div class="loading-card">
+        <p class="eyebrow">Endless arcade run</p>
+        <h1>SUNSET <span>DRIVE</span></h1>
+        <div class="loader-track" aria-hidden="true"><i></i></div>
+        <p id="message">Warming up the engine…</p>
+        <p id="hint">Loading models, audio and shaders</p>
+      </div>
     </section>
-    <nav id="controls" aria-label="Game controls" hidden>
-      <button data-command="2" aria-label="Steer left">←</button>
-      <button data-command="4" aria-label="Steer right">→</button>
-      <button id="start" data-command="1">Start</button>
-      <button id="pause" data-command="8">Pause</button>
-      <button data-command="16">Sound</button>
-      <button id="fullscreen">Full screen</button>
-    </nav>
+
+    <div id="ui" hidden>
+      <nav class="utility-dock" aria-label="Game options">
+        <button id="pause" class="dock-btn" data-command="8" aria-label="Pause" hidden>
+          <svg class="icon icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+          <svg class="icon icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+          <span id="pause-label" class="dock-label">Pause</span>
+        </button>
+        <button id="sound" class="dock-btn" data-command="16" aria-label="Mute sound" aria-pressed="false">
+          <svg class="icon icon-sound" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.4L12 5.5v13l-4.6-4H4zM15 8.2c1.5 1 2.2 2.3 2.2 3.8s-.7 2.8-2.2 3.8M17.6 5.5c2.5 1.7 3.7 3.9 3.7 6.5s-1.2 4.8-3.7 6.5"/></svg>
+          <svg class="icon icon-muted" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.4L12 5.5v13l-4.6-4H4zM16 9l5 5M21 9l-5 5"/></svg>
+          <span id="sound-label" class="dock-label">Sound</span>
+        </button>
+        <button id="fullscreen" class="dock-btn" aria-label="Enter fullscreen">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9V5h4M15 5h4v4M19 15v4h-4M9 19H5v-4"/></svg>
+          <span id="fullscreen-label" class="dock-label">Full screen</span>
+        </button>
+      </nav>
+
+      <button id="start" class="start-btn" data-command="1"><span id="start-label">Start Drive</span><small id="purchase-spec"></small></button>
+      <p class="key-hint">A / D steer · P pause · M sound · Space start</p>
+      <p class="swipe-hint">Swipe left or right to change lanes</p>
+    </div>
   </main>
   <script src="pacing.js"></script>
   <script src="mq_js_bundle.js"></script>

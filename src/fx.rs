@@ -1,0 +1,74 @@
+use macroquad::prelude::*;
+
+pub fn strength(speed: f32) -> f32 {
+    const ONSET_KMH: f32 = 120.;
+    let t = ((speed * 3.6 - ONSET_KMH) / (crate::game::TOP_SPEED * 3.6 - ONSET_KMH)).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+pub struct MotionBlur {
+    material: Material,
+}
+
+impl MotionBlur {
+    pub fn new() -> Self {
+        let material = load_material(
+            ShaderSource::Glsl {
+                vertex: VERTEX,
+                fragment: FRAGMENT,
+            },
+            MaterialParams {
+                uniforms: vec![UniformDesc::new("Reach", UniformType::Float2)],
+                ..Default::default()
+            },
+        )
+        .expect("motion blur shader");
+        Self { material }
+    }
+
+    pub fn present(&self, strength: f32) {
+        let (w, h) = (screen_width(), screen_height());
+        if w < 1. || h < 1. {
+            return;
+        }
+        self.material.set_uniform(
+            "Reach",
+            vec2(3. / w, 3. / h) * strength / screen_dpi_scale(),
+        );
+        gl_use_material(&self.material);
+        // Only these strips can write pixels. The central 80% stays on the
+        // original framebuffer, even when the display's pixel density changes.
+        let strip = w * 0.10;
+        draw_rectangle(0., 0., strip, h, WHITE);
+        draw_rectangle(w - strip, 0., strip, h, WHITE);
+        gl_use_default_material();
+    }
+}
+
+const VERTEX: &str = "#version 100
+attribute vec3 position;
+varying highp vec2 uv;
+uniform mat4 Model;
+uniform mat4 Projection;
+void main() {
+    gl_Position = Projection * Model * vec4(position, 1.0);
+    uv = gl_Position.xy * 0.5 + 0.5;
+}
+";
+
+const FRAGMENT: &str = "#version 100
+precision highp float;
+varying highp vec2 uv;
+uniform sampler2D _ScreenTexture;
+uniform vec2 Reach;
+void main() {
+    vec2 ray = uv - vec2(0.5, 0.74);
+    float edge = smoothstep(0.40, 0.50, abs(ray.x));
+    float nearField = 1.0 - smoothstep(0.45, 0.85, uv.y);
+    vec2 trail = normalize(ray) * Reach * edge * nearField;
+    vec3 rgb = texture2D(_ScreenTexture, uv).rgb * 0.75;
+    rgb += texture2D(_ScreenTexture, uv - trail * 0.5).rgb * 0.18;
+    rgb += texture2D(_ScreenTexture, uv - trail).rgb * 0.07;
+    gl_FragColor = vec4(rgb, 1.0);
+}
+";
