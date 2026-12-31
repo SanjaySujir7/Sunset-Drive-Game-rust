@@ -981,7 +981,7 @@ pub fn draw(game: &Game, textures: &Textures, showcase: bool, apex: bool) {
     for side in [-1., 1.] {
         for i in 0..5 {
             let z = 5. + distance % 18. - i as f32 * 18.;
-            if distance - z >= crate::game::COAST_START {
+            if crate::game::is_coast(distance - z) {
                 continue;
             }
             glow(

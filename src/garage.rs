@@ -1,4 +1,4 @@
-pub const PRICE: u32 = 50;
+pub const PRICE: u32 = 250;
 
 #[derive(Clone, Copy, Default)]
 pub struct Garage {

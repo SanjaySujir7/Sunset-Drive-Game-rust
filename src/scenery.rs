@@ -1,5 +1,6 @@
 use crate::{
-    game::{COAST_START, LANE, Tunnel},
+    game::{COAST_LENGTH, LANE, Tunnel, is_coast, last_coast_start},
+    models::{MeshBuilder, place},
     scene::{block, panel},
 };
 use macroquad::miniquad::{BlendFactor, BlendState, BlendValue, Comparison, Equation};
@@ -13,6 +14,7 @@ pub struct Textures {
     pub lighting: Material,
     pub glow: Texture2D,
     palms: [[Mesh; 4]; 3],
+    beach: BeachProps,
     pub models: crate::models::Models,
     pub cached: crate::scene::Cached,
 }
@@ -41,9 +43,105 @@ fn texture(w: u16, h: u16, pixel: impl Fn(f32, f32) -> Color) -> Texture2D {
     Texture2D::from_image(&image)
 }
 
-fn coast(distance: f32) {
-    let near = (distance - COAST_START).min(35.);
-    let far = -150.;
+struct BeachProps {
+    parasols: [Mesh; 2],
+    lifeguard_hut: Mesh,
+    sailboat: Mesh,
+}
+
+impl BeachProps {
+    fn new() -> Self {
+        let parasols = [0xf57b57, 0x309f9d].map(|accent| {
+            let mut b = MeshBuilder::new();
+            for (x, z) in [(-1.8, -1.2), (1.3, 1.9)] {
+                b.block(x, 1.25, z, 0.09, 2.5, 0.09, 0xc19b65);
+                let rim = |i: usize| {
+                    let a = i as f32 * std::f32::consts::TAU / 10.;
+                    vec3(x + 1.6 * a.cos(), 2.02, z + 1.6 * a.sin())
+                };
+                for i in 0..10 {
+                    let color = if i % 2 == 0 { accent } else { 0xffefc5 };
+                    let (a, c) = (rim(i), rim(i + 1));
+                    b.solid([vec3(x, 2.62, z), a, c], &[0, 1, 2], color);
+                    b.solid([a, (a + c) * 0.5 - Vec3::Y * 0.19, c], &[0, 1, 2], color);
+                }
+                b.block(x + 0.8, 0.025, z, 0.76, 0.04, 1.75, accent);
+                b.block(x + 0.8, 0.052, z + 0.62, 0.76, 0.014, 0.12, 0xffefc5);
+            }
+            b.build()
+        });
+        let mut hut = MeshBuilder::new();
+        for x in [-1.5, 1.5] {
+            for z in [-1.2, 1.2] {
+                hut.block(x, 1.15, z, 0.23, 2.3, 0.23, 0x976447);
+            }
+        }
+        hut.block(0., 2.25, 0., 4.0, 0.22, 3.8, 0xffda96);
+        hut.block(0., 3.15, -0.35, 3.4, 1.7, 2.65, 0x51b8b3);
+        hut.block(0., 3.6, 1.0, 2.75, 0.58, 0.05, 0x2e4759);
+        hut.block(1.72, 3.6, -0.35, 0.05, 0.58, 1.95, 0x2e4759);
+        hut.block(0., 4.12, -0.15, 4.05, 0.22, 3.55, 0xff795b);
+        for i in 0..5 {
+            let height = 0.45 * (5 - i) as f32;
+            hut.block(
+                0.,
+                height / 2.,
+                2.1 + i as f32 * 0.38,
+                1.25,
+                height,
+                0.40,
+                0xc69967,
+            );
+        }
+        let mut boat = MeshBuilder::new();
+        let bow = vec3(0., 0.65, -2.6);
+        for side in [-1., 1.] {
+            let stern = vec3(side * 0.78, 0.65, 1.8);
+            boat.panel(
+                [
+                    bow,
+                    stern,
+                    vec3(side * 0.50, 0.03, 1.55),
+                    vec3(0., 0.03, -1.75),
+                ],
+                0xf9edcc,
+            );
+            boat.solid([bow, stern, vec3(0., 0.65, 1.8)], &[0, 1, 2], 0xb28360);
+        }
+        boat.block(0., 3.3, 0., 0.09, 5.4, 0.09, 0x815d49);
+        boat.solid(
+            [
+                vec3(0., 5.92, 0.),
+                vec3(0.22, 1.15, 0.12),
+                vec3(0., 1.25, 1.95),
+            ],
+            &[0, 1, 2],
+            0xffeac2,
+        );
+        boat.solid(
+            [
+                vec3(0., 5.2, -0.12),
+                vec3(0., 0.92, -2.36),
+                vec3(0.15, 1.22, -0.35),
+            ],
+            &[0, 1, 2],
+            0xff8153,
+        );
+        Self {
+            parasols,
+            lifeguard_hut: hut.build(),
+            sailboat: boat.build(),
+        }
+    }
+}
+
+fn coast(distance: f32, props: &BeachProps) {
+    let start = last_coast_start(distance + 150.);
+    let near = (distance - start).min(35.);
+    let far = (distance - start - COAST_LENGTH).max(-150.);
+    if near <= far {
+        return;
+    }
     let length = near - far;
     let z = (near + far) * 0.5;
     // Raised causeway with a sandy shelf on the left and open water to the right.
@@ -63,10 +161,33 @@ fn coast(distance: f32) {
     let tile = (distance / 12.).floor() as i32;
     for i in tile - 2..=tile + 12 {
         let marker = i as f32 * 12.;
-        if marker < COAST_START {
+        if !is_coast(marker) {
             continue;
         }
         let z = distance - marker;
+        let seed = i as u32;
+        match i.rem_euclid(9) {
+            1 | 5 => place(
+                &props.parasols[(seed % 2) as usize],
+                vec3(-11. - hash(seed, 2) * 9., -1.44, z),
+                Quat::from_rotation_y(hash(seed, 3) * 2.),
+            ),
+            7 => place(
+                &props.lifeguard_hut,
+                vec3(-14., -1.45, z),
+                Quat::from_rotation_y(0.4),
+            ),
+            _ => {}
+        }
+        if i.rem_euclid(7) == 2 {
+            let phase = get_time() as f32 * 0.9 + hash(seed, 9) * 6.;
+            place(
+                &props.sailboat,
+                vec3(16. + hash(seed, 4) * 21., -1.69 + 0.09 * phase.sin(), z),
+                Quat::from_rotation_y(0.65 + hash(seed, 5))
+                    * Quat::from_rotation_z(0.045 * phase.sin()),
+            );
+        }
         let x = 9. + hash(i as u32, 31) * 25.;
         draw_plane(
             vec3(x, -1.63, z),
@@ -252,6 +373,7 @@ impl Textures {
             palms: [10, 5, 2].map(|segments| std::array::from_fn(|i| palm(i as u32, segments))),
             models,
             cached,
+            beach: BeachProps::new(),
             lighting,
             glow,
             sky,
@@ -275,7 +397,9 @@ impl Textures {
             },
         );
         draw_circle(w * 0.53, h * 0.173, h * 0.048, Color::from_hex(0xfffac9));
-        let coast = ((distance - COAST_START + 60.) / 60.).clamp(0., 1.);
+        let start = last_coast_start(distance + 60.);
+        let coast =
+            ((distance - start + 60.).min(start + COAST_LENGTH - distance) / 60.).clamp(0., 1.);
         if coast > 0. {
             draw_rectangle(
                 0.,
@@ -313,7 +437,7 @@ impl Textures {
             );
         }
         for side in [-1., 1.] {
-            if distance < COAST_START {
+            if !is_coast(distance) {
                 self.roadside(side, distance);
             }
             block(side * 4.9, 0.008, -60., 0.13, 0.01, 140., 0xffcf73);
@@ -336,7 +460,7 @@ impl Textures {
                 if i % 3 == 0 {
                     // Lamp spacing uses its own loop period to avoid popping.
                     let p = z + distance % 18. - distance % 6.;
-                    if distance - p >= COAST_START {
+                    if is_coast(distance - p) {
                         continue;
                     }
                     block(side * 5.7, 3.6, p, 0.11, 7.2, 0.11, 0x393345);
@@ -355,7 +479,7 @@ impl Textures {
             // Keep all facades together so the GPU binds the window texture once.
             for (x, height, z) in buildings
                 .into_iter()
-                .filter(|(_, _, z)| distance - z < COAST_START)
+                .filter(|(_, _, z)| !is_coast(distance - z))
             {
                 let tint = mix(WHITE, Color::from_hex(0xffc3a5), -z / 170.);
                 draw_cube(
@@ -367,7 +491,7 @@ impl Textures {
             }
             for (x, height, z) in buildings
                 .into_iter()
-                .filter(|(_, _, z)| distance - z < COAST_START)
+                .filter(|(_, _, z)| !is_coast(distance - z))
             {
                 block(x, height + 0.5, z, 5., 1., 5., 0x493e53);
                 block(
@@ -381,13 +505,11 @@ impl Textures {
                 );
             }
         }
-        if distance + 150. >= COAST_START {
-            coast(distance);
-            neon_tunnel(distance, tunnel);
-        }
+        coast(distance, &self.beach);
+        neon_tunnel(distance, tunnel);
         // Fill only remaining gaps after nearer surfaces have written depth.
         draw_plane(
-            vec3(0., if distance >= COAST_START { -3. } else { -0.06 }, -60.),
+            vec3(0., if is_coast(distance) { -3. } else { -0.06 }, -60.),
             vec2(75., 70.),
             None,
             Color::from_hex(0x49404c),

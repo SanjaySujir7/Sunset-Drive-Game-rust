@@ -1,5 +1,15 @@
 pub const LANE: f32 = 3.2;
 pub const COAST_START: f32 = 1000.;
+pub const COAST_LENGTH: f32 = 2000.;
+const ROUTE_LENGTH: f32 = COAST_START + COAST_LENGTH;
+
+pub fn is_coast(meters: f32) -> bool {
+    meters >= 0. && meters % ROUTE_LENGTH >= COAST_START
+}
+
+pub fn last_coast_start(meters: f32) -> f32 {
+    ((meters - COAST_START) / ROUTE_LENGTH).floor() * ROUTE_LENGTH + COAST_START
+}
 
 pub struct Tunnel {
     pub start: f32,
@@ -8,14 +18,20 @@ pub struct Tunnel {
 
 impl Tunnel {
     fn after(previous_exit: f32) -> Self {
-        let start = previous_exit + macroquad::rand::gen_range(380., 1150.);
+        let gap = macroquad::rand::gen_range(380., 1150.);
+        let length = macroquad::rand::gen_range(160., 320.);
+        let coast = last_coast_start(previous_exit);
+        let mut start = previous_exit + gap;
+        if start + length + 40. > coast + COAST_LENGTH {
+            start = coast + ROUTE_LENGTH + gap;
+        }
         Self {
             start,
-            end: start + macroquad::rand::gen_range(160., 320.),
+            end: start + length,
         }
     }
 }
-const GAP: f32 = 32.0;
+const GAP: f32 = 37.0;
 pub const TOP_SPEED: f32 = 40.0;
 pub const APEX_TOP_SPEED: f32 = 60.;
 pub fn car_top_speed(apex: bool) -> f32 {
@@ -86,7 +102,6 @@ pub struct Row {
 
 struct Course {
     row_count: usize,
-    last_distance: f32,
     last_lane: i32,
     next_ramp: usize,
     after_ramp: bool,
@@ -98,7 +113,6 @@ impl Course {
     fn new() -> Self {
         Self {
             row_count: 0,
-            last_distance: 0.,
             last_lane: 0,
             next_ramp: macroquad::rand::gen_range(7, 12),
             after_ramp: false,
@@ -122,15 +136,7 @@ impl Course {
         // The coins mark a route that never requires a two-lane jump.
         let number = self.row_count;
         let difficulty = ((speed - START_SPEED) / (TOP_SPEED - START_SPEED)).clamp(0., 1.);
-        // Add distance above GT speed so a longer truck or a forced lane
-        // change doesn't consume the driver's entire reaction window.
-        let gap = GAP + (35. - GAP) * (speed - TOP_SPEED).max(0.) / (200. / 3.6 - TOP_SPEED);
-        let distance = if number == 0 {
-            15.
-        } else {
-            self.last_distance + gap
-        };
-        self.last_distance = distance;
+        let distance = 15. + number as f32 * GAP;
         self.row_count += 1;
         let recovery = speed >= 50. && number % 4 == 3 && number != self.next_ramp;
         let previous = self.last_lane;
@@ -485,7 +491,7 @@ mod tests {
             row.has_trail = true;
             row.lane = if i < 3 { 0 } else { 1 };
         }
-        game.advance(2.2, 0);
+        game.advance(2.5, 0);
         assert_eq!((game.streak, game.coins), (3, 15));
         game.advance(1.6, 0);
         assert_eq!((game.streak, game.coins), (0, 15));
@@ -501,7 +507,7 @@ mod tests {
         game.rows[1].lane = 1;
         game.advance(0.7, 0);
         assert_eq!(game.streak, 1);
-        game.advance(0.8, 0);
+        game.advance(0.9, 0);
         assert_eq!(game.streak, 0);
         assert_eq!(game.bonus_points, 100);
     }
@@ -590,7 +596,14 @@ mod tests {
         let mut previous_exit = COAST_START;
         for _ in 0..5 {
             let tunnel = &game.tunnel;
-            assert!((380.0..=1150.).contains(&(tunnel.start - previous_exit)));
+            let on_same_coast = last_coast_start(previous_exit) == last_coast_start(tunnel.start);
+            let gap_from = if on_same_coast {
+                previous_exit
+            } else {
+                last_coast_start(tunnel.start)
+            };
+            assert!((379.99..=1150.01).contains(&(tunnel.start - gap_from)));
+            assert!(is_coast(tunnel.start) && is_coast(tunnel.end));
             assert!((160.0..=320.).contains(&(tunnel.end - tunnel.start)));
             previous_exit = tunnel.end;
             game.meters = previous_exit + 41.;
@@ -599,11 +612,14 @@ mod tests {
     }
 
     #[test]
-    fn obstacle_spacing_at_200_kmh_is_35_metres() {
+    fn obstacle_rows_are_37_metres_apart_at_all_speeds() {
         let mut course = Course::new();
-        let first = course.generate(200. / 3.6);
-        let next = course.generate(200. / 3.6);
-        assert!((next.distance - first.distance - 35.).abs() < 0.001);
+        let mut previous = course.generate(START_SPEED);
+        for speed in [START_SPEED, TOP_SPEED, 200. / 3.6, APEX_TOP_SPEED] {
+            let next = course.generate(speed);
+            assert_eq!(next.distance - previous.distance, 37.);
+            previous = next;
+        }
     }
 
     #[test]
@@ -627,7 +643,7 @@ mod tests {
             assert!(next.ramp || next.hazards[(lane + 1) as usize].is_none());
             assert!(next.hazards.iter().any(Option::is_none));
             assert!((lane - game.lane).abs() <= 1);
-            // For the wider Apex rows, wait until the next row is 32 m
+            // For the Apex, wait until the next row is 32 m
             // away before steering, rather than changing lanes immediately.
             let delay_dodge = speed == APEX_TOP_SPEED
                 && next.distance > 15. + GAP * 4.
@@ -635,8 +651,8 @@ mod tests {
             game.advance(1. / 60., if delay_dodge { 0 } else { lane - game.lane });
             assert!(game.crash.is_none(), "crash at {} meters", game.meters);
         }
-        // After the initial five rows, Apex rows are just under 36 m apart.
-        let trails = if speed == APEX_TOP_SPEED { 17 } else { 19 };
+        // Both cars pass 65 rows in 2400 m, with a trail every fourth row.
+        let trails = 17;
         assert_eq!(game.coins, trails * TRAIL.len() as u32);
         assert_eq!(game.streak, trails);
         assert_eq!(game.speed(), speed);
