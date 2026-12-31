@@ -32,10 +32,20 @@ impl Tunnel {
     }
 }
 const GAP: f32 = 37.0;
+// Above 170 km/h, add a little extra breathing room between obstacle rows.
+// It ramps in gently up to the Apex top speed so 200+ km/h stays reaction-fair.
+const FAST_GAP_FROM_KMH: f32 = 170.;
+const FAST_GAP_EXTRA: f32 = 8.;
 pub const TOP_SPEED: f32 = 40.0;
 pub const APEX_TOP_SPEED: f32 = 60.;
 pub fn car_top_speed(apex: bool) -> f32 {
     if apex { APEX_TOP_SPEED } else { TOP_SPEED }
+}
+
+fn row_gap(speed: f32) -> f32 {
+    let threshold = FAST_GAP_FROM_KMH / 3.6;
+    let fast = ((speed - threshold) / (APEX_TOP_SPEED - threshold)).clamp(0., 1.);
+    GAP + FAST_GAP_EXTRA * fast
 }
 pub const START_SPEED: f32 = 12.;
 const LAUNCH_ACCELERATION: f32 = 2.4; // m/s²
@@ -102,6 +112,7 @@ pub struct Row {
 
 struct Course {
     row_count: usize,
+    last_distance: Option<f32>,
     last_lane: i32,
     next_ramp: usize,
     after_ramp: bool,
@@ -113,6 +124,7 @@ impl Course {
     fn new() -> Self {
         Self {
             row_count: 0,
+            last_distance: None,
             last_lane: 0,
             next_ramp: macroquad::rand::gen_range(7, 12),
             after_ramp: false,
@@ -136,7 +148,11 @@ impl Course {
         // The coins mark a route that never requires a two-lane jump.
         let number = self.row_count;
         let difficulty = ((speed - START_SPEED) / (TOP_SPEED - START_SPEED)).clamp(0., 1.);
-        let distance = 15. + number as f32 * GAP;
+        let distance = match self.last_distance {
+            Some(previous) => previous + row_gap(speed),
+            None => 15.,
+        };
+        self.last_distance = Some(distance);
         self.row_count += 1;
         let recovery = speed >= 50. && number % 4 == 3 && number != self.next_ramp;
         let previous = self.last_lane;
@@ -612,14 +628,22 @@ mod tests {
     }
 
     #[test]
-    fn obstacle_rows_are_37_metres_apart_at_all_speeds() {
+    fn obstacle_rows_widen_only_above_170_kph() {
         let mut course = Course::new();
         let mut previous = course.generate(START_SPEED);
-        for speed in [START_SPEED, TOP_SPEED, 200. / 3.6, APEX_TOP_SPEED] {
+        for speed in [START_SPEED, TOP_SPEED, 170. / 3.6] {
             let next = course.generate(speed);
-            assert_eq!(next.distance - previous.distance, 37.);
+            assert!((next.distance - previous.distance - 37.).abs() < 0.001);
             previous = next;
         }
+        let gap_180 = row_gap(180. / 3.6);
+        let gap_200 = row_gap(200. / 3.6);
+        let gap_top = row_gap(APEX_TOP_SPEED);
+        assert!(gap_180 > 37. && gap_180 < gap_200 && gap_200 < gap_top);
+        assert!((gap_200 - 42.2).abs() < 0.1);
+        assert!((gap_top - 45.).abs() < 0.001);
+        let next = course.generate(APEX_TOP_SPEED);
+        assert!((next.distance - previous.distance - 45.).abs() < 0.001);
     }
 
     #[test]
@@ -651,8 +675,9 @@ mod tests {
             game.advance(1. / 60., if delay_dodge { 0 } else { lane - game.lane });
             assert!(game.crash.is_none(), "crash at {} meters", game.meters);
         }
-        // Both cars pass 65 rows in 2400 m, with a trail every fourth row.
-        let trails = 17;
+        // Both cars cover 2400 m, with a trail every fourth row. The standard
+        // car keeps the 37 m gap (65 rows); the Apex opens up to 45 m (55 rows).
+        let trails = if speed == APEX_TOP_SPEED { 14 } else { 17 };
         assert_eq!(game.coins, trails * TRAIL.len() as u32);
         assert_eq!(game.streak, trails);
         assert_eq!(game.speed(), speed);

@@ -16,6 +16,8 @@ fn window() -> Conf {
         window_title: "Sunset Drive".into(),
         window_width: 1100,
         window_height: 700,
+        // The web loader caps devicePixelRatio to a mobile-friendly pixel budget.
+        high_dpi: cfg!(target_arch = "wasm32"),
         ..Default::default()
     }
 }
@@ -152,9 +154,7 @@ async fn main() {
         if started
             && game.crash.is_none()
             && !away
-            && (is_key_pressed(KeyCode::P)
-                || commands & 8 != 0
-                || (cfg!(target_arch = "wasm32") && is_key_pressed(KeyCode::Escape)))
+            && (is_key_pressed(KeyCode::P) || commands & 8 != 0)
         {
             paused = !paused;
         }

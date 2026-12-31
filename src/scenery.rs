@@ -311,9 +311,13 @@ impl Textures {
         let asphalt = texture(512, 512, |x, y| {
             let stripe = (x - 0.5) * 11. / LANE;
             let wear = ((stripe - stripe.round()).abs() - 0.26).abs();
+            // Keep the surface softly mottled instead of high-contrast per-pixel
+            // noise, which shimmers and looks grainy on dense phone displays.
             let grain = hash((x * 512.) as u32, (y * 512.) as u32);
-            let brightness =
-                0.45 + 0.4 * grain - 0.18 * (-wear * 14.).exp() + 0.12 * noise(x * 65., y * 5.);
+            let long_streaks = noise(x * 58., y * 5.);
+            let patches = noise(x * 9., y * 9.);
+            let brightness = 0.5 + 0.07 * grain + 0.09 * long_streaks + 0.06 * patches
+                - 0.18 * (-wear * 14.).exp();
             mix(
                 Color::from_hex(0x191f29),
                 Color::from_hex(0x66616a),

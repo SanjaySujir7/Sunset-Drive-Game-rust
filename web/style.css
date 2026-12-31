@@ -46,6 +46,7 @@ body {
   -webkit-user-select: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
 }
 
 [hidden] { display: none !important; }
@@ -61,6 +62,7 @@ button {
   inset: 0;
   overflow: hidden;
   isolation: isolate;
+  touch-action: none;
 }
 
 #glcanvas {
@@ -351,6 +353,15 @@ button {
   transform: translateX(-50%);
   pointer-events: none;
 }
+@media (pointer: coarse) {
+  /* Backdrop blur is costly on mobile GPUs for a small floating pill. */
+  .utility-dock {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: rgba(16, 13, 25, 0.84);
+  }
+}
+
 @media (orientation: portrait) and (pointer: coarse) {
   #start:not([hidden]) ~ .swipe-hint { display: block; }
   #app { inset: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }

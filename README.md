@@ -29,7 +29,9 @@ The build script copies the exact JavaScript loader from the locked Macroquad
 package, the WASM binary, HTML/CSS/JS and license notices into **`target/web/`**.
 Re-run it after source changes. The entire folder can be uploaded to a static
 host; serve `.wasm` as `application/wasm`. HTTPS is recommended for deployment.
-This is a standalone browser build, not yet a Poki/CrazyGames SDK integration.
+The browser build is packaged for CrazyGames Basic Launch (no SDK yet) with
+`python3 scripts/package-crazygames.py`, which writes an upload folder and ZIP
+under `dist/crazygames/`.
 
 ### Controls
 
@@ -37,14 +39,16 @@ This is a standalone browser build, not yet a Poki/CrazyGames SDK integration.
 | --- | --- | --- |
 | Start / retry | Space | Start Drive / Retry Drive |
 | Steer | A / D, left / right arrows | Swipe horizontally on the road |
-| Pause / resume | P; Escape also pauses on web | Pause / Resume |
+| Pause / resume | P | Pause / Resume |
 | Toggle audio | M | Sound |
-| Full screen | Browser controls | Full screen (where supported) |
 
 On phones, play upright or in landscape and swipe once per lane change. The browser version uses `requestAnimationFrame`
-pacing at up to 60 FPS, not thread sleeping. Hiding the tab or leaving the window
-pauses the game and suspends audio. Resume explicitly after returning.
-High scores are currently session-only.
+pacing at up to 60 FPS, not thread sleeping. It renders the canvas at an adaptive
+pixel density to stay sharp without shading every physical phone pixel, and
+lowers resolution automatically if frames run long. Hiding the tab or leaving
+the window pauses the game and suspends audio. Resume explicitly after returning.
+High scores are currently session-only. Fullscreen is provided by the browser
+or host page (CrazyGames), so there is no in-game fullscreen button.
 
 ## Verification
 
@@ -57,7 +61,7 @@ node scripts/test-pacing.cjs
 
 `cargo run --release -- --benchmark` remains an uncapped native benchmark.
 The browser exposes read-only-by-convention status at `window.sunsetDrive`
-(phase, score, coins, speed, frame count) for smoke testing.
+(phase, score, coins, speed, frame count, dpr, quality) for smoke testing.
 
 ### Browser-specific files
 

@@ -807,30 +807,62 @@ pub fn draw(game: &Game, textures: &Textures, showcase: bool, apex: bool) {
     });
     textures.skyline(distance);
     let aspect = screen_width() / screen_height().max(1.);
-    // A tall screen needs more camera distance, not a cropped landscape shot.
+    // Tall screens need a closer, wider chase view rather than a distant top-down crop.
+    let portrait = aspect < 0.85;
     let portrait_pullback = (1. / aspect.max(0.25) - 1.).max(0.);
-    let camera_x = game.x * 0.72 / (1. + portrait_pullback * 2.);
+    let follow = if portrait { 0.92 } else { 0.72 };
+    let camera_x = game.x * follow / (1. + portrait_pullback * 0.08);
     let lift = game.height();
     let camera = if showcase {
-        Camera3D {
-            up: Vec3::Y,
-            position: vec3(0., 2.1 + portrait_pullback, 5.7 + 3. * portrait_pullback),
-            target: vec3(0., 0.1, -4.3),
-            fovy: 48f32.to_radians(),
-            ..Default::default()
+        if portrait {
+            let pull = portrait_pullback.min(1.4);
+            Camera3D {
+                up: Vec3::Y,
+                position: vec3(0., 2.35 + pull * 0.45, 6.6 + pull * 2.55),
+                target: vec3(0., 0.45, -4.4),
+                fovy: (54. + pull * 4.).to_radians(),
+                ..Default::default()
+            }
+        } else {
+            Camera3D {
+                up: Vec3::Y,
+                position: vec3(0., 2.1, 5.7),
+                target: vec3(0., 0.1, -4.3),
+                fovy: 48f32.to_radians(),
+                ..Default::default()
+            }
         }
     } else {
         let pace = game.difficulty();
-        Camera3D {
-            up: Vec3::Y,
-            position: vec3(
-                camera_x,
-                3.8 - 0.65 * pace + lift * 0.58 + game.suspension * 0.8 + portrait_pullback * 2.6,
-                8.8 - 0.7 * pace + portrait_pullback * 7.,
-            ) + shake,
-            target: vec3(camera_x, 1.6 - 0.35 * pace + lift * 0.58, -1.2),
-            fovy: (48. + 8. * pace).to_radians(),
-            ..Default::default()
+        if portrait {
+            let pull = portrait_pullback.min(1.4);
+            Camera3D {
+                up: Vec3::Y,
+                position: vec3(
+                    camera_x,
+                    3.15 - 0.35 * pace + lift * 0.45 + game.suspension * 0.7 + pull * 0.55,
+                    7.2 - 0.45 * pace + pull * 1.8,
+                ) + shake,
+                target: vec3(
+                    camera_x,
+                    1.15 - 0.15 * pace + lift * 0.42,
+                    -2.4 - pull * 0.7,
+                ),
+                fovy: (58. + 8. * pace + pull * 4.).to_radians(),
+                ..Default::default()
+            }
+        } else {
+            Camera3D {
+                up: Vec3::Y,
+                position: vec3(
+                    camera_x,
+                    3.8 - 0.65 * pace + lift * 0.58 + game.suspension * 0.8,
+                    8.8 - 0.7 * pace,
+                ) + shake,
+                target: vec3(camera_x, 1.6 - 0.35 * pace + lift * 0.58, -1.2),
+                fovy: (48. + 8. * pace).to_radians(),
+                ..Default::default()
+            }
         }
     };
     let yaw = if showcase {
